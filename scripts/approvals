@@ -1,0 +1,35 @@
+#!/bin/bash
+# Turns approving from the tablet on or off. Run it yourself, in your own terminal: approvals on | approvals off
+set -euo pipefail
+conf=~/.config/fire-dashboard/config.json
+[ -f "$conf" ] || { echo "Set the tablet up first."; exit 1; }
+set_to() {
+  python3 - "$conf" "$1" <<'E'
+import json, os, sys
+path, value = sys.argv[1], sys.argv[2] == "on"
+with open(path) as f: conf = json.load(f)
+conf["approvals"] = value
+with open(path + ".new", "w") as f: json.dump(conf, f, indent=2)
+os.chmod(path + ".new", 0o600); os.replace(path + ".new", path)
+E
+  systemctl --user try-restart fire-dashboard.service 2>/dev/null || true
+}
+case "${1:-}" in
+  off) set_to off; echo "The dashboard is display only now." ;;
+  on)
+    # Needs a person at a keyboard, so Claude Code can't turn on a new way to approve its own commands by accident.
+    [ -t 0 ] && [ -t 1 ] || { echo "Run this yourself in a normal terminal, not through Claude Code."; exit 1; }
+    cat <<'E'
+Turning this on lets the tablet approve commands that Claude Code runs on this PC.
+
+  - Anyone who can touch the tablet while your PC is unlocked can approve a request.
+  - The tablet has no USB protection. Any computer it's plugged into gets full control
+    of it, including the secret it uses to talk to this PC.
+  - If you lose sight of it, run: scripts/install-tablet --new-secret
+
+E
+    read -rp 'Type "approve" to turn it on: ' answer
+    [ "$answer" = approve ] || { echo "Nothing changed."; exit 1; }
+    set_to on; echo "You can now approve and deny from the tablet." ;;
+  *) echo "usage: scripts/approvals on|off"; exit 1 ;;
+esac

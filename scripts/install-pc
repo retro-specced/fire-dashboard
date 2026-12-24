@@ -1,0 +1,18 @@
+#!/bin/bash
+# Starts the bridge now and at every login, and connects Claude Code to it. Run install-tablet first.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ -s ~/.config/fire-dashboard/secret ] || { echo "Run scripts/install-tablet first."; exit 1; }
+mkdir -p ~/.config/systemd/user
+python3 - "$PWD" <<'E'
+import os, sys
+folder = sys.argv[1]
+if any(c in folder for c in '"\\$%`\n'): sys.exit("This folder's path contains characters systemd can't use. Move it somewhere simpler.")
+with open("systemd/fire-dashboard.service") as f: unit = f.read().replace("@FOLDER@", folder)
+with open(os.path.expanduser("~/.config/systemd/user/fire-dashboard.service"), "w") as f: f.write(unit)
+E
+systemctl --user daemon-reload
+systemctl --user enable fire-dashboard.service 2>/dev/null
+systemctl --user restart fire-dashboard.service
+scripts/hooks.py add
+echo "The bridge is running. Claude Code sessions will show on the tablet."

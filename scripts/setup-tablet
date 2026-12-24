@@ -1,0 +1,41 @@
+#!/bin/bash
+# Optional: turns the Fire HD 7 into a dashboard-only device that starts straight into the app.
+#   setup-tablet         disable unneeded apps, the lock screen and the old home screen
+#   setup-tablet undo    put the ordinary tablet back
+# It never touches the bootloader, recovery or partition table. Restart the tablet afterwards.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OFF="com.android.calculator2 com.android.calendar com.android.camera2 com.android.contacts com.android.deskclock com.android.email
+com.android.exchange com.android.gallery3d com.cyanogenmod.eleven org.lineageos.jelly org.lineageos.updater com.cyanogenmod.lockclock
+org.cyanogenmod.weather.provider org.cyanogenmod.weatherservice org.cyanogenmod.audiofx com.android.dreams.basic com.android.dreams.phototable
+com.android.egg com.android.wallpaper.livepicker com.android.wallpaperpicker com.android.wallpapercropper com.android.htmlviewer com.android.development
+com.android.printspooler com.android.printservice.recommendation com.svox.pico com.android.bookmarkprovider com.android.captiveportallogin
+com.android.managedprovisioning com.android.backupconfirm com.android.sharedstoragebackup com.android.smspush com.android.bluetoothmidiservice
+com.android.providers.calendar com.android.providers.userdictionary com.cyanogenmod.setupwizard com.cyanogenmod.trebuchet"
+[ -f ~/.config/fire-dashboard/config.json ] || { echo "Run scripts/install-tablet first."; exit 1; }
+serial=$(python3 -c 'import json,os;print(json.load(open(os.path.expanduser("~/.config/fire-dashboard/config.json")))["serial"])')
+sh_() { adb -s "$serial" shell "$@" | tr -d '\r'; }
+[ "$(sh_ getprop ro.product.device)" = ariel ] || { echo "The Fire HD 7 isn't connected."; exit 1; }
+lock() { echo "sqlite3 /data/system/locksettings.db \"update locksettings set value=$1 where name='lockscreen.disabled' and user=0\""; }
+
+case "${1:-}" in
+undo)
+  sh_ "for p in $(echo $OFF); do pm enable \$p; done >/dev/null
+       mount -o rw,remount /system; rm -rf /system/app/FireDash; [ -f /system/media/bootanimation.orig ] && mv /system/media/bootanimation.orig /system/media/bootanimation.zip; sync; mount -o ro,remount /system
+       $(lock 0)
+       settings delete global window_animation_scale; pm uninstall local.firedash"
+  echo "Done. The app is gone and the ordinary apps are back. Restart the tablet." ;;
+"")
+  sh_ "pm path local.firedash" | grep -q package: || { echo "Run scripts/install-tablet first."; exit 1; }
+  adb -s "$serial" push build/dashboard.apk /data/local/tmp/fd.apk >/dev/null 2>&1
+  adb -s "$serial" push tablet/bootanimation.zip /data/local/tmp/fd-boot.zip >/dev/null 2>&1
+  sh_ "mount -o rw,remount /system && mkdir -p /system/app/FireDash && cp /data/local/tmp/fd.apk /system/app/FireDash/FireDash.apk && chmod 755 /system/app/FireDash && chmod 644 /system/app/FireDash/FireDash.apk
+       [ -f /system/media/bootanimation.zip ] && [ ! -f /system/media/bootanimation.orig ] && cp /system/media/bootanimation.zip /system/media/bootanimation.orig
+       cp /data/local/tmp/fd-boot.zip /system/media/bootanimation.zip && chmod 644 /system/media/bootanimation.*; restorecon -R /system/app/FireDash /system/media 2>/dev/null; sync; mount -o ro,remount /system; rm /data/local/tmp/fd.apk /data/local/tmp/fd-boot.zip
+       for p in $(echo $OFF); do pm list packages \$p | grep -qx package:\$p && pm disable \$p >/dev/null || echo \"not on this tablet: \$p\"; done
+       svc wifi disable; settings put global window_animation_scale 0; settings put secure immersive_mode_confirmations confirmed; settings put secure screensaver_enabled 0
+       $(lock 1)
+       cmd package set-home-activity local.firedash/.Main >/dev/null"
+  echo "Done. Restart the tablet to finish." ;;
+*) sed -n '2,5p' "$0"; exit 1 ;;
+esac

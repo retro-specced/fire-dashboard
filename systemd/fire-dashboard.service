@@ -1,0 +1,23 @@
+[Unit]
+Description=Fire Dashboard tablet
+PartOf=graphical-session.target
+After=graphical-session.target
+StartLimitIntervalSec=300
+StartLimitBurst=20
+
+[Service]
+ExecStart=/usr/bin/python3 "@FOLDER@/bridge/bridge.py"
+# If the bridge crashes, make sure the tablet can charge again.
+ExecStopPost=-/usr/bin/timeout 10 /usr/bin/python3 "@FOLDER@/bridge/bridge.py" --allow-charging
+RuntimeDirectory=fire-dashboard
+RuntimeDirectoryMode=0700
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=25
+NoNewPrivileges=yes
+ProtectSystem=full
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+MemoryMax=300M
+
+[Install]
+WantedBy=graphical-session.target

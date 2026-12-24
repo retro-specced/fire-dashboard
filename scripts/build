@@ -1,0 +1,19 @@
+#!/bin/bash
+# Builds the tablet app into build/dashboard.apk. Needs Docker. The first run downloads the Android build tools, which take about 1.5 GB of disk space.
+# Uses tablet/private/Art.java instead of the standard artwork if you've made one.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build secrets; chmod 700 secrets
+docker image inspect fire-dashboard-build >/dev/null 2>&1 || docker build -t fire-dashboard-build tablet/
+[ -f secrets/key-password ] || (umask 077; head -c 24 /dev/urandom | base64 | tr -d '\n' > secrets/key-password)
+rm -rf build/work; mkdir build/work; cp -r tablet/src build/work/src
+[ ! -f tablet/private/Art.java ] || cp tablet/private/Art.java build/work/src/local/firedash/Art.java
+docker run --rm --network none -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/tablet:/src:ro,z" -v "$PWD/build:/out:z" -v "$PWD/secrets:/keys:z" -w /out/work fire-dashboard-build sh -ec '
+  J=/opt/android/platforms/android-25/android.jar
+  aapt2 link -o u.apk -I $J --manifest /src/AndroidManifest.xml -A /src/assets
+  javac -Xlint:-options -source 8 -target 8 -bootclasspath $J:/opt/android/build-tools/34.0.0/core-lambda-stubs.jar -d classes $(find src -name "*.java")
+  d8 --release --min-api 25 --lib $J --output . $(find classes -name "*.class")
+  jar uf u.apk classes.dex; zipalign -f 4 u.apk a.apk
+  [ -f /keys/app.jks ] || keytool -genkeypair -keystore /keys/app.jks -storepass:file /keys/key-password -alias dashboard -keyalg RSA -keysize 3072 -validity 18250 -dname "CN=Fire Dashboard"
+  apksigner sign --ks /keys/app.jks --ks-pass file:/keys/key-password --out /out/dashboard.apk a.apk'
+rm -rf build/work; ls -l build/dashboard.apk

@@ -1,0 +1,61 @@
+#!/usr/bin/python3
+"""Checks this PC and the connected tablet. Changes nothing. Exits with 1 if something needed is missing."""
+import importlib.util, os, shutil, subprocess, sys
+
+bad = 0
+
+
+def say(state, name, note=""):
+    global bad
+    bad += state == "MISSING"
+    print(f"{state:8} {name}{': ' + note if note else ''}")
+
+
+def run(*cmd, timeout=15):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, ""
+
+
+print("This PC")
+if sys.platform != "linux":
+    sys.exit("MISSING  Linux: the bridge needs a Linux desktop with systemd")
+say("OK" if sys.version_info >= (3, 11) else "MISSING", "Python 3.11 or newer", sys.version.split()[0])
+for module, package in (("psutil", "psutil"), ("dbus_fast", "dbus-fast")):
+    found = importlib.util.find_spec(module)
+    say("OK" if found else "MISSING", f"Python module {module}", "" if found else f"install your distribution's python3-{package} package")
+say("OK" if shutil.which("adb") else "MISSING", "adb", "" if shutil.which("adb") else "Fedora: android-tools, Debian and Ubuntu: adb, Arch: android-tools")
+code, _ = run("docker", "info")
+say("OK" if code == 0 else "MISSING", "Docker", "" if code == 0 else "needed to build the app; it must be running and usable without sudo")
+say("OK" if shutil.which("claude") else "MISSING", "Claude Code", run("claude", "--version")[1] if shutil.which("claude") else "")
+say("OK" if run("systemctl", "--user", "show", "-p", "Version")[0] == 0 else "MISSING", "systemd user services")
+code, _ = run("busctl", "--user", "call", "org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "GetActive")
+say("OK" if code == 0 else "LIMITED", "Screen lock detection", "" if code == 0 else "your desktop doesn't offer it, so the dashboard can only display, not approve")
+say("OK" if shutil.which("nvidia-smi") else "LIMITED", "NVIDIA graphics stats", "" if shutil.which("nvidia-smi") else "GPU and VRAM will be hidden")
+
+print("\nTablet")
+devices = [l.split("\t") for l in run("adb", "devices")[1].splitlines() if "\t" in l] if shutil.which("adb") else []
+ready = [d[0] for d in devices if d[1] == "device"]
+if len(ready) != 1:
+    states = ", ".join(d[1] for d in devices) or "nothing connected"
+    say("MISSING", "One tablet ready over USB", f"{states}. Connect only the tablet, turn its screen on and enable USB debugging")
+else:
+    get = lambda c: run("adb", "-s", ready[0], "shell", c)[1].replace("\r", "")
+    model = get("getprop ro.product.device")
+    if model != "ariel":
+        say("MISSING", "Fire HD 7 (2014, ariel)", f"this is '{model}'. Only the Fire HD 7 is supported. Stop here")
+    else:
+        say("OK", "Fire HD 7 (2014, ariel)")
+        version = get("getprop ro.build.version.sdk")
+        lineage = get("getprop ro.cm.version")
+        say("OK" if version == "25" and lineage else "MISSING", "LineageOS 14.1", lineage or "not found. See 'Preparing the tablet' in README.md")
+        say("OK" if get("id -u") == "0" else "MISSING", "Root access over adb")
+        google = "com.google.android.gms" in get("pm list packages com.google.android.gms")
+        say("LIMITED" if google else "OK", "No Google services", "installed, and they use a lot of the tablet's memory" if google else "")
+        wifi = get("settings get global wifi_on")
+        say("OK" if wifi == "0" else "LIMITED", "Wi-Fi off", "" if wifi == "0" else "turn it off: this Android version no longer gets security updates")
+
+print(f"\n{'Something needed is missing.' if bad else 'Everything needed is here.'}")
+sys.exit(bool(bad))

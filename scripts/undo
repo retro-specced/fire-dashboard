@@ -1,0 +1,9 @@
+#!/bin/bash
+# Removes the dashboard from this PC. The tablet is left as it is: use "setup-tablet undo" for that, and do it first.
+cd "$(dirname "$0")/.."
+scripts/hooks.py remove
+systemctl --user disable --now fire-dashboard.service 2>/dev/null
+rm -f ~/.config/systemd/user/fire-dashboard.service
+systemctl --user daemon-reload
+echo "Removed from this PC."
+echo "The tablet's secret and settings are still in ~/.config/fire-dashboard. Delete that folder if you don't plan to come back."

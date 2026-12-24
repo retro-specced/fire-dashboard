@@ -1,0 +1,50 @@
+#!/bin/bash
+# Installs the app on the connected Fire HD 7 and gives it this PC's secret.
+#   --upside-down   the tablet stands the other way up (--upright changes it back)
+#   --new-secret    replace the secret, for example if the tablet was out of your hands
+set -euo pipefail
+cd "$(dirname "$0")/.."
+fresh=no; flip=
+for arg in "$@"; do
+  case "$arg" in
+    --new-secret) fresh=yes ;;
+    --upside-down) flip=true ;;
+    --upright) flip=false ;;
+    *) sed -n '2,4p' "$0"; exit 1 ;;
+  esac
+done
+[ -f build/dashboard.apk ] || { echo "Run scripts/build first."; exit 1; }
+serial=$(adb devices | awk '$2=="device"{print $1}')
+[ "$(wc -w <<<"$serial")" = 1 ] || { echo "Connect only the tablet, with its screen on, and try again."; exit 1; }
+a() { adb -s "$serial" "$@"; }
+get() { a shell "$1" | tr -d '\r'; }
+[ "$(get 'getprop ro.product.device')" = ariel ] || { echo "The connected device isn't a Fire HD 7 (2014). Nothing was changed."; exit 1; }
+[ "$(get 'getprop ro.build.version.sdk')" = 25 ] || { echo "The tablet needs LineageOS 14.1. Nothing was changed."; exit 1; }
+[ "$(get 'id -u')" = 0 ] || { echo "adb doesn't have root access on the tablet. Nothing was changed."; exit 1; }
+
+conf=~/.config/fire-dashboard; mkdir -p -m 700 "$conf"; umask 077
+python3 - "$conf/config.json" "$serial" "$flip" <<'E'
+import json, os, sys
+path, serial, flip = sys.argv[1:]
+conf = {"approvals": False, "flip": False, "quiet": False}
+if os.path.exists(path):
+    with open(path) as f: conf.update(json.load(f))
+if conf.get("serial") not in (None, serial): conf["approvals"] = False    # a different tablet starts display only
+conf["serial"] = serial
+if flip: conf["flip"] = flip == "true"
+with open(path + ".new", "w") as f: json.dump(conf, f, indent=2)
+os.replace(path + ".new", path)
+E
+if [ ! -s "$conf/secret" ] || [ $fresh = yes ]; then python3 -c 'import secrets; print(secrets.token_hex(32))' > "$conf/secret"; fi
+
+if ! out=$(a install -r build/dashboard.apk 2>&1); then
+  echo "$out"
+  echo "If this says the signatures don't match, the app was built with a different key. Remove the old one with:"
+  echo "  adb uninstall local.firedash"
+  exit 1
+fi
+dir=/data/data/local.firedash/files
+a push "$conf/secret" /data/local/tmp/fd-secret >/dev/null 2>&1
+a shell "u=\$(stat -c %u /data/data/local.firedash); mkdir -p $dir && mv /data/local/tmp/fd-secret $dir/secret && chown \$u:\$u $dir $dir/secret && chmod 700 $dir && chmod 600 $dir/secret && restorecon -R $dir 2>/dev/null; am force-stop local.firedash"
+systemctl --user try-restart fire-dashboard.service 2>/dev/null || true
+echo "The app is installed."
