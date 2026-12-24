@@ -6,7 +6,7 @@ class T(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.d = tempfile.TemporaryDirectory(); d = self.d.name
         os.makedirs(f"{d}/.config/fire-dashboard"); os.makedirs(f"{d}/.claude/sessions")
-        for name, text in (("config.json", '{"approvals": true}'), ("secret", SECRET)):
+        for name, text in (("config.json", '{"approvals": true, "serial": "fake"}' if isinstance(self, Wake) else '{"approvals": true}'), ("secret", SECRET)):
             with open(f"{d}/.config/fire-dashboard/{name}", "w") as f: f.write(text)
         self.run = f"{d}/fire-dashboard"
         self.env = {**os.environ, "HOME": d, "XDG_RUNTIME_DIR": d, "DBUS_SESSION_BUS_ADDRESS": os.environ.get("DBUS_SESSION_BUS_ADDRESS", f"unix:path=/run/user/{os.getuid()}/bus")}
@@ -76,10 +76,34 @@ class T(unittest.IsolatedAsyncioTestCase):
         for j in (b"[]\n", b"\xff\n"): w.write(j); await asyncio.sleep(0.2); r, w = await self.tablet(); await self.until(r, lambda m: True)
         self.assertEqual(stat.S_IMODE(os.stat(self.run).st_mode), 0o700)
         for s in ("hooks", "tablet"): self.assertEqual(stat.S_IMODE(os.stat(f"{self.run}/{s}.sock").st_mode), 0o600)
-    async def test_claude_desktop_only(self):
-        r, w = await self.tablet(); await self.until(r, lambda m: True)
-        for app, title in (("SomethingElse", "private"), ("Claude", "Research finished")): subprocess.run(["notify-send", "-a", app, "-t", "800", title, "dashboard test"], env=self.env); await asyncio.sleep(0.3)
-        m = await self.until(r, lambda m: m["alerts"]); self.assertEqual([a["title"] for a in m["alerts"]], ["Research finished"])
-        self.assertIsNone(self.p.returncode)
+    async def test_alert_leaves_when_its_time_is_up(self):
+        import time
+        r, w = await self.tablet(); await self.out(await self.hook("Notification", notification_type="quota_auto_resume_fired", message="Continuing"))
+        m = await self.until(r, lambda m: m["alerts"]); a = m["alerts"][0]; self.assertEqual(a["for"], 15); self.assertAlmostEqual(a["until"] - m["now"], 15, delta=0.5)
+        while (m := json.loads(await asyncio.wait_for(r.readline(), 17)))["t"] != "state" or m["alerts"]: pass
+        self.assertAlmostEqual(time.time(), a["until"], delta=0.4)
+
+class Wake(T):
+    """A stand-in adb whose tablet takes 1.5 seconds to wake up."""
+    async def asyncSetUp(self):
+        self.fake = tempfile.TemporaryDirectory(); self.addCleanup(self.fake.cleanup); self.path = os.environ["PATH"]; self.addCleanup(os.environ.__setitem__, "PATH", self.path)
+        with open(f"{self.fake.name}/adb", "w") as f:
+            f.write("""#!/bin/sh
+case "$*" in track-devices) printf '000bfake\\tdevice'; exec sleep 60;; *boot_completed*) echo 1;; *capacity*) echo 70;; *"keyevent 224"*) sleep 1.5;; esac
+""")
+        os.chmod(f"{self.fake.name}/adb", 0o755); os.environ["PATH"] = f"{self.fake.name}:{self.path}"
+        await super().asyncSetUp()
+
+    async def test_countdown_starts_when_the_screen_is_on(self):
+        import time
+        r, w = await self.tablet(); await self.until(r, lambda m: True); await asyncio.sleep(2.5); w.write(b'{"t": "screen", "on": false}\n'); await asyncio.sleep(0.2)
+        start = time.time(); await self.out(await self.hook("Notification", notification_type="quota_auto_resume_fired", message="Continuing"))
+        first = (await self.until(r, lambda m: m["alerts"]))["alerts"][0]
+        again = (await self.until(r, lambda m: m["alerts"] and m["alerts"][0]["until"] > first["until"] + 1))["alerts"][0]
+        self.assertEqual(first["id"], again["id"]); self.assertGreater(again["until"], start + 15 + 1.4)
+
+
+for name in [n for n in dir(T) if n.startswith("test_")]:      # Wake only runs its own test
+    setattr(Wake, name, None)
 
 if __name__ == "__main__": unittest.main()

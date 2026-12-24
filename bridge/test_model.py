@@ -90,6 +90,10 @@ class T(unittest.TestCase):
             self.assertTrue(a.shown and a.pc_only, c); self.assertFalse(m.decide(a.id, "allow", 200)); self.assertTrue(m.decide(a.id, "deny", 200))
         for c in ("adb get-state", "adb install app.apk", "npm run test:input", "cat tablet/README"):
             m = Model(); m.locked = False; m.approvals = True; self.assertTrue(m.decide(ask(m, cmd=c).id, "allow", 200), c)
+    def test_alert_times(self):
+        self.m.alert("done", "a", "", 100); self.m.alert("error", "b", "", 100); self.assertEqual(self.m.next_expiry(), 112)
+        self.assertFalse(self.m.expire(111.9)); self.assertTrue(self.m.expire(112)); self.assertEqual(self.m.next_expiry(), 160)
+        self.m.restart_alerts(150); self.assertEqual(self.m.next_expiry(), 210); self.m.expire(210); self.assertIsNone(self.m.next_expiry())
     def test_junk_events(self):
         for e in ({}, {"hook_event_name": "Stop"}, ev("Nope", 1), ev("Stop", 1, sid=None), ev("PermissionRequest", 1), ev("PermissionRequest", 1, tool_name="X", tool_input="str")):
             self.m.event(e, 100)

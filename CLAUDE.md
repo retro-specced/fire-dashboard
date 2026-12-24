@@ -5,7 +5,7 @@ A Fire HD 7 (2014, `ariel`) as a USB second screen for Claude Code. If the user 
 ## Layout
 
 - `bridge/model.py`: all state and approval rules. No input or output, so it's easy to test.
-- `bridge/bridge.py`: the service. Connects hooks, desktop notifications, PC stats, `adb` and the tablet.
+- `bridge/bridge.py`: the service. Connects hooks, PC stats, `adb` and the tablet.
 - `bridge/hook.py`: runs inside Claude Code for every event. It must never fail loudly, print anything unexpected or slow Claude Code down.
 - `tablet/`: a Java app for Android API 25, drawn on one canvas at 1280 x 800, with no libraries and no permissions.
 - `scripts/`: everything that changes the PC or tablet. Use these instead of writing your own commands.

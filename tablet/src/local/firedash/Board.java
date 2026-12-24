@@ -28,6 +28,7 @@ class Board extends View {
     private boolean online, awake = true;
     private int columns = 4;
     private String lastMinute = "", shown = "";
+    private long stateAt;                       // when the last state arrived
     private long shownAt;                       // when the current request appeared
     private boolean fits;                       // the whole command is on screen
 
@@ -58,7 +59,7 @@ class Board extends View {
     void message(JSONObject m) {
         switch (m.optString("t")) {
             case "state":
-                state = m; sessions = list("sessions"); asks = list("asks"); alerts = list("alerts");
+                state = m; stateAt = SystemClock.uptimeMillis(); sessions = list("sessions"); asks = list("asks"); alerts = list("alerts");
                 String now = key();
                 if (!now.equals(shown)) { shown = now; shownAt = SystemClock.uptimeMillis(); held = null; main.dim(); }
                 break;
@@ -205,18 +206,14 @@ class Board extends View {
     private void alert(Canvas c, JSONObject a) {
         String k = a.optString("k"), label = "Notice", ic = "info", hint = "Tap to dismiss";
         int bg = 0xff1f1e1d, fg = 0xfffaf9f5, dim = 0xffb7b3a8, mark = 0xffb7b3a8;
-        boolean desktop = k.equals("desktop"), needs = k.equals("needs");
-        if (desktop) { bg = Art.DESKTOP_BACKGROUND; fg = dim = Art.DESKTOP_TEXT; label = "Claude"; ic = null; }
-        else if (needs) { bg = 0xffffb52e; fg = mark = 0xff2a1a00; dim = 0xff5f4000; label = "Needs you"; ic = "waiting"; hint = "Answer on your PC. Tap to dismiss"; }
+        boolean needs = k.equals("needs");
+        if (needs) { bg = 0xffffb52e; fg = mark = 0xff2a1a00; dim = 0xff5f4000; label = "Needs you"; ic = "waiting"; hint = "Answer on your PC. Tap to dismiss"; }
         else if (k.equals("done")) { mark = 0xff8fdcae; label = "Finished"; ic = "done"; }
         else if (k.equals("error")) { mark = 0xffff7a6b; label = "Error"; ic = "error"; }
         c.drawColor(bg);
-        if (desktop) art.desktop(c, 235, 400, 300);
-        else {
-            if (needs) badge(c, 90, 300, 380, 500, 32);
-            art.code(c, 235, 400, needs ? 224 : 288);
-            if (!needs) { p.setColor(mark); c.drawRect(0, 778, 1280, 800, p); }
-        }
+        if (needs) badge(c, 90, 300, 380, 500, 32);
+        art.code(c, 235, 400, needs ? 224 : 288);
+        countdown(c, a, mark, needs ? 0x382a1a00 : 0x21ffffff);
         style(regular, 36, fg); right(c, lastMinute, R, 94);
 
         float x = 460, w = R - x;
@@ -227,13 +224,26 @@ class Board extends View {
         StaticLayout body = block(a.optString("body"), w, 5, 1.05f);
         boolean has = body.getText().length() > 0;
         float y = 400 - (58 + title.getHeight() + (has ? 26 + body.getHeight() : 0)) / 2f;
-        if (ic != null) icon(c, ic, x - 4, y - 2, 38, mark);
-        style(semi, 32, fg); text(c, label, ic == null ? x : x + 50, y + 29);
+        icon(c, ic, x - 4, y - 2, 38, mark);
+        style(semi, 32, fg); text(c, label, x + 50, y + 29);
         y += 58;
         t.set(big); paint(c, title, x, y);
         y += title.getHeight() + 26;
         style(regular, 36, dim); if (has) paint(c, body, x, y);
         style(regular, 26, dim); text(c, hint, x, 740);
+    }
+
+    private final Runnable redraw = this::invalidate;
+
+    /** The strip along the bottom. It shrinks to nothing as the alert's time runs out. */
+    private void countdown(Canvas c, JSONObject a, int colour, int track) {
+        double total = a.optDouble("for", 0) * 1000, left = (a.optDouble("until") - state.optDouble("now")) * 1000 - (SystemClock.uptimeMillis() - stateAt);
+        if (!(total > 0)) return;
+        float w = (float) (1280 * Math.max(0, Math.min(1, left / total)));
+        p.setColor(track); c.drawRect(0, 778, 1280, 800, p);
+        p.setColor(colour); c.drawRect(0, 778, w, 800, p);
+        removeCallbacks(redraw);         // one timer at a time, however often the screen is drawn
+        if (left > 0) postDelayed(redraw, Math.max(33, Math.min(1000, (long) (total / 1280))));    // about a pixel at a time
     }
 
     private void badge(Canvas c, float l, float top, float r, float bottom, float round) { p.setColor(0xff1f1e1d); box.set(l, top, r, bottom); c.drawRoundRect(box, round, round, p); }

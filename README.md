@@ -8,7 +8,7 @@ It shows your live Claude Code sessions, tells you when one finishes, hits an er
 
 | Finished | Needs permission |
 |---|---|
-| ![A dark screen saying my-app has finished, with a green strip](docs/finished.png) | ![An amber screen showing a command, with Deny and Hold to approve once](docs/permission.png) |
+| ![A dark screen saying my-app has finished, with a green strip running down along the bottom](docs/finished.png) | ![An amber screen showing a command, with Deny and Hold to approve once](docs/permission.png) |
 
 ## Read this first
 
@@ -74,8 +74,7 @@ I run my own tablet in dashboard-only mode, but `scripts/setup-tablet undo` has 
 
 - **Teal** is calm and **amber** needs you.
 - **Dark** is Claude Code. A green strip means finished and a red strip means an error.
-- **Purple** is Claude Desktop. It only says that a response is ready, because the notification doesn't include the text.
-- **Tap** an alert to dismiss it.
+- **Tap** an alert to dismiss it, or let it close by itself. The strip along the bottom shows how long is left.
 - **Hold the clock** to turn on quiet mode, so alerts don't wake the screen.
 - **Hold the bottom of the home screen** for three seconds to open Android's settings.
 - **Swipe down** from the top for brightness. The calm screen dims from 22:00 to 07:00.
@@ -120,7 +119,7 @@ To see what the bridge is doing, run `journalctl --user -u fire-dashboard`.
 
 Ask Claude. `CLAUDE.md` explains how the project fits together and which safety rules have to stay.
 
-For your own alert pictures, copy `tablet/src/local/firedash/Art.java` to `tablet/private/`, edit the copy and build again. Git ignores that folder.
+For your own alert picture, copy `tablet/src/local/firedash/Art.java` to `tablet/private/`, edit the copy and build again. Git ignores that folder.
 
 Run the tests with `python3 -m unittest discover -s bridge`. They don't need a tablet.
 

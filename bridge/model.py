@@ -8,7 +8,7 @@ SELF_PRESS = re.compile(r"adb.*(input|sendevent)|fire-dashboard/(secret|config)|
 MAX_TEXT = 1400       # longer requests can only be answered on the PC
 MIN_AGE = 0.6         # seconds a request must have existed before it can be approved
 DONE_AFTER = 20       # only announce turns that took at least this long
-ALERT_SECONDS = {"done": 12, "error": 60, "info": 15, "desktop": 15, "needs": 600}
+ALERT_SECONDS = {"done": 12, "error": 60, "info": 15, "needs": 600}
 RANK = {"waiting": 0, "error": 1, "working": 2, "done": 3, "idle": 4}
 
 
@@ -101,6 +101,10 @@ class Alert:
     ts: float
     session: str = ""
     id: str = field(default_factory=lambda: secrets.token_hex(8))
+
+    @property
+    def until(self):
+        return self.ts + ALERT_SECONDS[self.kind]
 
 
 class Model:
@@ -261,8 +265,16 @@ class Model:
             self._set(s, "working", now)
         return True
 
+    def next_expiry(self):
+        return min((a.until for a in self.alerts.values()), default=None)
+
+    def restart_alerts(self, now):
+        """Gives alerts their full time again, for when the tablet had to wake up to show them."""
+        for a in self.alerts.values():
+            a.ts = now
+
     def expire(self, now):
-        old = [i for i, a in self.alerts.items() if now - a.ts > ALERT_SECONDS[a.kind]]
+        old = [i for i, a in self.alerts.items() if now >= a.until]
         for i in old:
             del self.alerts[i]
         for s in self.sessions.values():
@@ -303,4 +315,5 @@ class Model:
         return {"t": "state", "locked": self.locked is not False, "lockknown": self.locked is not None, "can": self.approvals, "quiet": self.quiet,
                 "sessions": [{"id": s.id, "p": s.project, "n": s.title, "s": s.state, "at": int(s.since), "x": s.note} for s in ss[:12]],
                 "asks": [{"id": a.id, "p": name(a.session), "tool": a.tool, "why": a.why, "where": a.where, "text": a.text, "ok": a.ok, "pc": a.pc_only} for a in self.asks.values() if a.shown],
-                "alerts": [{"id": a.id, "k": a.kind, "title": a.title, "body": a.body} for a in self.alerts.values()]}
+                "alerts": [{"id": a.id, "k": a.kind, "title": a.title, "body": a.body,
+                            "until": a.until, "for": ALERT_SECONDS[a.kind]} for a in self.alerts.values()]}

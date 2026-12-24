@@ -3,12 +3,11 @@ package local.firedash;
 import android.graphics.*;
 
 /**
- * The pictures on alert screens. To use your own, copy this file to tablet/private/Art.java and change it there.
+ * The picture on alert screens. To use your own, copy this file to tablet/private/Art.java and change it there.
  * The build uses that copy instead, and git ignores it.
  */
 class Art {
-    static final int DESKTOP_BACKGROUND = 0xff4a4391, DESKTOP_TEXT = 0xfff4f2ff;
-    private static final int PAPER = 0xfff4f2ff, MINT = 0xff9fe0d0, DARK = 0xff1f1e1d;
+    private static final int MINT = 0xff9fe0d0, DARK = 0xff1f1e1d;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF box = new RectF();
@@ -20,25 +19,7 @@ class Art {
         line.setStrokeJoin(Paint.Join.ROUND);
     }
 
-    /** Claude Desktop: a speech bubble. */
-    void desktop(Canvas c, float cx, float cy, float size) {
-        float u = size / 100, x = cx - size / 2, y = cy - size / 2;
-        fill.setColor(PAPER);
-        box.set(x + 4 * u, y + 12 * u, x + 96 * u, y + 76 * u);
-        c.drawRoundRect(box, 16 * u, 16 * u, fill);
-        path.rewind();
-        path.moveTo(x + 22 * u, y + 70 * u);
-        path.lineTo(x + 22 * u, y + 94 * u);
-        path.lineTo(x + 48 * u, y + 74 * u);
-        path.close();
-        c.drawPath(path, fill);
-        line.setColor(DESKTOP_BACKGROUND);
-        line.setStrokeWidth(6 * u);
-        c.drawLine(x + 22 * u, y + 34 * u, x + 78 * u, y + 34 * u, line);
-        c.drawLine(x + 22 * u, y + 50 * u, x + 58 * u, y + 50 * u, line);
-    }
-
-    /** Claude Code: a terminal window. */
+    /** A terminal window. */
     void code(Canvas c, float cx, float cy, float width) {
         float u = width / 100, x = cx - width / 2, y = cy - 32 * u;
         fill.setColor(MINT);

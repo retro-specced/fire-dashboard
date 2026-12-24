@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Connects Claude Code, Claude Desktop and PC stats to the dashboard tablet over USB."""
+"""Connects Claude Code and PC stats to the dashboard tablet over USB."""
 import asyncio, contextlib, glob, hmac, json, logging, os, secrets, shutil, signal, subprocess, sys, time
 
 import psutil
@@ -38,6 +38,7 @@ class Bridge:
         self.gpu = None
         self.gpu_proc = None
         self.tasks = set()
+        self.expiry = None          # timer for the next alert to run out
 
     def spawn(self, coro):
         t = asyncio.create_task(coro)
@@ -91,7 +92,16 @@ class Bridge:
             self.tablet.write(json.dumps(msg, ensure_ascii=False).encode() + b"\n")
 
     def push(self):
-        self.send(self.m.snapshot())
+        now = time.time()
+        self.send({**self.m.snapshot(), "now": now})     # the tablet's own clock may be a second or two out
+        if self.expiry:
+            self.expiry.cancel()
+        due = self.m.next_expiry()
+        self.expiry = asyncio.get_running_loop().call_later(max(0, due - now) + 0.02, self.timeout) if due else None
+
+    def timeout(self):
+        self.m.expire(time.time())
+        self.push()
 
     async def tablet_conn(self, reader, writer):
         nonce = secrets.token_hex(32)
@@ -159,6 +169,8 @@ class Bridge:
         if not self.screen and self.m.locked is not True and not self.m.quiet:
             self.woke_for_alert = True
             await self.key(True)
+            self.m.restart_alerts(time.time())
+            self.push()
 
     async def charge(self, on):
         if self.adb_ready and on != self.charging:
@@ -248,13 +260,7 @@ class Bridge:
         await system.call(Message(destination="org.freedesktop.DBus", path="/org/freedesktop/DBus", interface="org.freedesktop.DBus", member="AddMatch",
                                   signature="s", body=["type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'"]))
 
-        monitor = await MessageBus().connect()
-        # Returning True stops the library replying: the desktop drops a monitor that sends anything.
-        monitor.add_message_handler(lambda m: self.desktop(m) or True)
-        await monitor.call(Message(destination="org.freedesktop.DBus", path="/org/freedesktop/DBus", interface="org.freedesktop.DBus.Monitoring",
-                                   member="BecomeMonitor", signature="asu",
-                                   body=[["type='method_call',interface='org.freedesktop.Notifications',member='Notify'"], 0]))
-        self.keep = (bus, system, monitor)
+        self.keep = (bus, system)
         self.push()
         ends = [asyncio.create_task(b.wait_for_disconnect()) for b in self.keep]
         await asyncio.wait(ends, return_when=asyncio.FIRST_COMPLETED)
@@ -266,20 +272,6 @@ class Bridge:
         self.m.locked = bool(locked)
         self.push()
         self.spawn(self.key(not locked))
-
-    def desktop(self, m):
-        """Only Claude Desktop's own notifications are kept. Everything else is dropped here."""
-        if m.member != "Notify" or len(m.body) < 7:
-            return
-        app, title, body, hints = str(m.body[0]), m.body[3], m.body[4], m.body[6]
-        entry = getattr(hints.get("desktop-entry"), "value", "")
-        if app.lower() in ("claude", "claude-desktop") or "anthropic.claude" in str(entry).lower():
-            title, body = str(title).strip(), str(body).strip()
-            if title.lower() in ("", "claude") and 0 < len(body) <= 60:
-                title, body = body, ""      # the screen already says it's Claude
-            self.m.alert("desktop", title or "Claude", body or "Open Claude on your PC to read it", time.time())
-            self.push()
-            self.spawn(self.attention())
 
     async def gpu_reader(self):
         while True:
