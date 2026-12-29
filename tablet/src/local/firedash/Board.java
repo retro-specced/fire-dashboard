@@ -180,7 +180,8 @@ class Board extends View {
         String kind = card == null ? "" : card.optString("k");
         int n = card == null ? 0 : card.optInt("n");
         style(heavy, 54, ink); t.setLetterSpacing(-0.015f);
-        text(c, cut(a.optString("p") + (kind.equals("plan") ? " has a plan ready" : kind.equals("question") ? n > 1 ? " has " + n + " questions" : " has a question" : plain ? " needs you" : " needs permission"), room), L + 148, 98);
+        String says = kind.equals("plan") ? " has a plan ready" : kind.equals("question") ? n > 1 ? " has " + n + " questions" : " has a question" : plain ? " needs you" : " needs permission";
+        text(c, cut(a.optString("p"), room - t.measureText(says)) + says, L + 148, 98);      // a long name is shortened, never what it needs
         fits = false;
         if (plain) {
             if (kind.equals("plan")) { plan(c, card, ink, dim); footer(c, "Review it on your PC", n == 0 ? "" : n == 1 ? "1 section" : n + " sections", ink, dim); }
