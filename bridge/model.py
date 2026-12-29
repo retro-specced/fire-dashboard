@@ -2,7 +2,7 @@
 import json, os, re, secrets, unicodedata
 from dataclasses import dataclass, field
 
-import antigravity
+import antigravity, cards
 
 ANSWER_ON_PC = {"AskUserQuestion", "ExitPlanMode"}
 # Commands that could press the tablet's own Approve button or use its secret. Matches the ask rules in scripts/hooks.py.
@@ -96,6 +96,7 @@ class Ask:
     pc_only: bool = False
     shown: bool = False     # a real prompt is on the PC's screen for this request
     app: str = "claude"     # an Antigravity request can only be shown, never answered
+    card: dict = None       # a question or plan, for the tablet to lay out
     id: str = field(default_factory=lambda: secrets.token_hex(16))
     decision: str = None
 
@@ -143,7 +144,7 @@ class Model:
 
     def alert(self, kind, title, body, ts, session=""):
         s = self.sessions.get(session)
-        a = Alert(kind, short(title, 60), short(body, 220), ts, session, s.app if s else "claude")
+        a = Alert(kind, short(title, 60), short(cards.plain(body), 480), ts, session, s.app if s else "claude")
         self.alerts[a.id] = a
         while len(self.alerts) > 8:
             del self.alerts[next(iter(self.alerts))]
@@ -210,8 +211,9 @@ class Model:
             why, text = "Claude has a question for you", ""
         elif tool == "ExitPlanMode":
             why, text = "A plan is ready to review", ""
+        card = cards.question(e.get("tool_input"), short) if tool == "AskUserQuestion" else cards.plan(e.get("tool_input"), short) if tool == "ExitPlanMode" else None
         a = Ask(s.id, visible(tool, False)[:80], why, text[:MAX_TEXT], ok, str(e.get("input_hash", "")), ts,
-                folder(s.cwd), str(e.get("permission_mode", "")), pc_only)
+                folder(s.cwd), str(e.get("permission_mode", "")), pc_only, card=card)
         self.asks[a.id] = a
         while len(self.asks) > 20:
             self._close(next(iter(self.asks.values())))
@@ -314,7 +316,8 @@ class Model:
                 if key not in mine:
                     tool, args, cwd = self.calls.get((c, step), ("", {}, s.cwd))
                     label, why, text = antigravity.describe(tool, args) if tool else ("", "Open Antigravity to see what it needs", "")
-                    a = Ask(sid, label, short(why, 110), visible(text)[:MAX_TEXT], False, key, now, folder(cwd), shown=True, app="antigravity")
+                    a = Ask(sid, label, short(why, 110), visible(text)[:MAX_TEXT], False, key, now, folder(cwd), shown=True, app="antigravity",
+                            card=cards.question(args, short) if tool in antigravity.QUESTIONS else None)
                     self.asks[a.id] = a
                     new.append(a)
                     self._set(s, "waiting", now)
@@ -400,6 +403,7 @@ class Model:
         name = lambda sid: self.sessions[sid].project if sid in self.sessions else "Claude Code"
         return {"t": "state", "locked": self.locked is not False, "lockknown": self.locked is not None, "can": self.approvals, "quiet": self.quiet,
                 "sessions": [{"id": s.id, "a": s.app, "p": s.project, "n": s.title, "s": s.state, "at": int(s.since), "x": s.note} for s in ss[:12]],
-                "asks": [{"id": a.id, "a": a.app, "p": name(a.session), "tool": a.tool, "why": a.why, "where": a.where, "text": a.text, "ok": a.ok, "pc": a.pc_only} for a in reversed(self.asks.values()) if a.shown],      # newest first
+                "asks": [{"id": a.id, "a": a.app, "card": a.card, "p": name(a.session), "tool": a.tool, "why": a.why, "where": a.where, "text": a.text, "ok": a.ok, "pc": a.pc_only} for a in reversed(self.asks.values()) if a.shown],      # newest first
                 "alerts": [{"id": a.id, "a": a.app, "k": a.kind, "title": a.title, "body": a.body,
+                            "n": self.sessions[a.session].title if a.kind == "needs" and a.session in self.sessions else "",
                             "until": a.until, "for": ALERT_SECONDS[a.kind]} for a in self.alerts.values()]}

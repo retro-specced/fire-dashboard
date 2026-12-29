@@ -5,6 +5,7 @@ A Fire HD 7 (2014, `ariel`) as a USB second screen for Claude Code and Google An
 ## Layout
 
 - `bridge/model.py`: all state and approval rules. No input or output, so it's easy to test.
+- `bridge/cards.py`: turns questions and plans into a short layout for the tablet.
 - `bridge/bridge.py`: the service. Connects hooks, PC stats, `adb` and the tablet.
 - `bridge/hook.py`: runs inside Claude Code for every event. It must never fail loudly, print anything unexpected or slow Claude Code down.
 - `bridge/antigravity_hook.py` and `bridge/antigravity.py`: the same for Google Antigravity. The hook must always answer `{}`, quickly. The reader only opens files under `~/.gemini`, read only.

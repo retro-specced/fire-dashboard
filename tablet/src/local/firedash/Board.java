@@ -32,7 +32,7 @@ class Board extends View {
     private long shownAt;                       // when the current request appeared
     private boolean fits;                       // the whole command is on screen
 
-    private final RectF deny = new RectF(20, 590, 0, 0), approve = new RectF();
+    private final RectF deny = new RectF(), approve = new RectF();
     private String held;                        // the request being held
     private long heldAt;
     private float downX, downY;
@@ -46,7 +46,7 @@ class Board extends View {
         regular = f.get("RedHatDisplay-Regular"); medium = f.get("RedHatDisplay-Medium");
         semi = f.get("RedHatDisplay-SemiBold"); heavy = f.get("RedHatDisplay-ExtraBold"); mono = f.get("JetBrainsMono-Regular");
         line.setStyle(Paint.Style.STROKE); line.setStrokeCap(Paint.Cap.ROUND); line.setStrokeJoin(Paint.Join.ROUND);
-        deny.set(L, 590, 440, 718); approve.set(464, 590, R, 718);
+        deny.set(L, 606, 440, 734); approve.set(464, 606, R, 734);
         setFilterTouchesWhenObscured(true);
     }
 
@@ -171,90 +171,187 @@ class Board extends View {
         if (antigravity(a)) art.antigravity(c, L + 60, 78, 66);
         else art.code(c, L + 60, 78, 80);
         style(regular, 36, ink); right(c, lastMinute, R, 94);
-        String more = asks.length() > 1 ? "1 of " + asks.length() + "   " : "";
-        right(c, more, R - 100, 94);
-        style(heavy, 54, ink); t.setLetterSpacing(-0.015f);
-        String tool = a.optString("tool"), text = a.optString("text"), why = a.optString("why");
+        String more = asks.length() > 1 ? "1 of " + asks.length() : "";
+        right(c, more, R - 116, 94);
+        float room = R - 116 - (more.isEmpty() ? 0 : t.measureText(more) + 20) - (L + 148);
+        String tool = a.optString("tool"), text = a.optString("text"), why = a.optString("why"), pc = antigravity(a) ? "Answer in Antigravity on your PC" : "Answer on your PC";
         boolean plain = text.isEmpty();
-        text(c, cut(a.optString("p") + (plain ? " needs you" : " needs permission"), 780), L + 148, 98);
-        style(regular, 34, ink); text(c, cut(why, R - L), L, 172);
+        JSONObject card = plain ? a.optJSONObject("card") : null;
+        String kind = card == null ? "" : card.optString("k");
+        int n = card == null ? 0 : card.optInt("n");
+        style(heavy, 54, ink); t.setLetterSpacing(-0.015f);
+        text(c, cut(a.optString("p") + (kind.equals("plan") ? " has a plan ready" : kind.equals("question") ? n > 1 ? " has " + n + " questions" : " has a question" : plain ? " needs you" : " needs permission"), room), L + 148, 98);
         fits = false;
-        if (!plain) {
-            float top = why.isEmpty() ? 172 : 222;
-            style(regular, 26, dim); text(c, cut(tool + " in " + a.optString("where"), R - L), L, top);
-            float boxTop = top + 20, boxBottom = 566;
-            List<String> rows = null;
-            float size = 34;
-            for (float s : new float[]{34, 28, 24}) {
-                size = s; style(mono, s, 0xffffe9c0); t.setFontFeatureSettings("liga 0, calt 0");
-                rows = wrap(text, R - L - 64);
-                if (rows.size() * s * 1.4f + 44 <= boxBottom - boxTop) { fits = true; break; }
+        if (plain) {
+            if (kind.equals("plan")) { plan(c, card, ink, dim); footer(c, "Review it on your PC", n == 0 ? "" : n == 1 ? "1 section" : n + " sections", ink, dim); }
+            else {
+                if (!kind.equals("question")) paint(c, fit(why, semi, ink, 0, R - L, 500, 1.05f, 64, 52, 42, 34), L, 190);
+                else if (n > 1) questions(c, card.optJSONArray("qs"), ink, dim);
+                else question(c, card.optJSONArray("qs").optJSONObject(0), ink, dim);
+                footer(c, pc, "", ink, dim);
             }
-            int max = (int) ((boxBottom - boxTop - 44) / (size * 1.4f)), n = Math.min(rows.size(), max);
-            p.setColor(ink); box.set(L, boxTop, R, boxTop + n * size * 1.4f + 44); c.drawRoundRect(box, 14, 14, p);
-            float y = boxTop + 22 + size;
-            for (int i = 0; i < n; i++, y += size * 1.4f) { String r = rows.get(i); c.drawTextRun(r, 0, r.length(), 0, r.length(), L + 32, y, false, t); }
+            return;
         }
+
         boolean locked = state.optBoolean("locked", true);
-        boolean can = state.optBoolean("can");            // off until the owner turns approving on
-        if (antigravity(a)) { answerInAntigravity(c, plain, ink); return; }
-        canDeny = !plain && can;
+        canDeny = !antigravity(a) && state.optBoolean("can");
+        float top = 192;
+        if (!why.isEmpty()) { style(semi, 40, ink); if (t.measureText(why) > R - L) t.setTextSize(32); text(c, cut(why, R - L), L, 190); top = 236; }
+        style(regular, 28, dim); text(c, cut(tool + " in " + a.optString("where"), R - L), L, top);
+        command(c, text, top + 22, canDeny ? 582 : 704, ink);
         canApprove = canDeny && fits && a.optBoolean("ok") && !locked;
-        float bottom = plain ? 640 : 740;
-        if (canDeny) {
-            line.setColor(ink); line.setStrokeWidth(4); box.set(deny); box.inset(2, 2); c.drawRoundRect(box, 64, 64, line);
-            style(semi, 38, ink); centre(c, "Deny", deny);
-            if (canApprove) {
-                p.setColor(ink); c.drawRoundRect(approve, 64, 64, p);
-                float f = held == null ? 0 : Math.min(1, (SystemClock.uptimeMillis() - heldAt) / (float) HOLD);
-                if (f > 0) {
-                    c.save(); c.clipRect(approve.left, approve.top, approve.left + approve.width() * f, approve.bottom);
-                    p.setColor(0xff6b4a08); c.drawRoundRect(approve, 64, 64, p); c.restore();
-                }
-                style(semi, 38, 0xfffff3dc); centre(c, "Hold to approve once", approve);
-            } else {
-                style(semi, 34, ink); text(c, a.optBoolean("pc") ? "This one can only be approved on your PC" : !state.optBoolean("lockknown") ? "Answer on your PC" : locked ? "Unlock your PC to approve" : "Too long to show. Answer on your PC", approve.left + 20, 666);
+        if (!canDeny) { footer(c, fits ? pc : "Too long to show in full. " + pc, "", ink, dim); return; }
+
+        line.setColor(ink); line.setStrokeWidth(4); box.set(deny); box.inset(2, 2); c.drawRoundRect(box, 64, 64, line);
+        style(semi, 38, ink); centre(c, "Deny", deny);
+        if (canApprove) {
+            p.setColor(ink); c.drawRoundRect(approve, 64, 64, p);
+            float f = held == null ? 0 : Math.min(1, (SystemClock.uptimeMillis() - heldAt) / (float) HOLD);
+            if (f > 0) {
+                c.save(); c.clipRect(approve.left, approve.top, approve.left + approve.width() * f, approve.bottom);
+                p.setColor(0xff6b4a08); c.drawRoundRect(approve, 64, 64, p); c.restore();
             }
-            bottom = 764;
+            style(semi, 38, 0xfffff3dc); centre(c, "Hold to approve once", approve);
+        } else {
+            style(semi, 34, ink); text(c, a.optBoolean("pc") ? "This one can only be approved on your PC" : !state.optBoolean("lockknown") ? "Answer on your PC" : locked ? "Unlock your PC to approve" : "Too long to show. Answer on your PC", approve.left + 20, 682);
         }
-        style(regular, 26, dim); text(c, !canDeny ? "Answer on your PC" : "Or answer on your PC", L, bottom);
+        style(regular, 26, dim); text(c, "Or answer on your PC", L, 776);
     }
 
-    /** Antigravity can't be answered from here, so the card says where to go instead of offering buttons. */
-    private void answerInAntigravity(Canvas c, boolean plain, int ink) {
-        if (!plain && !fits) { style(regular, 30, ink); text(c, "Too long to show in full", L, 660); }
-        style(semi, 38, ink); text(c, "Answer in Antigravity on your PC", L, 724);
+    /** The whole command, as large as it can be. Sets fits, which approving depends on. */
+    private void command(Canvas c, String text, float top, float bottom, int ink) {
+        List<String> rows = null;
+        float size = 0;
+        int lines = text.split("\n", -1).length;
+        for (float s : new float[]{60, 52, 44, 38, 34, 28, 24}) {
+            size = s; style(mono, s, 0xffffe9c0); t.setFontFeatureSettings("liga 0, calt 0");
+            rows = wrap(text, R - L - 72);
+            fits = rows.size() * s * 1.4f + 44 <= bottom - top && (s <= 38 || rows.size() == lines);     // only small text may wrap
+            if (fits) break;
+        }
+        int n = Math.min(rows.size(), (int) ((bottom - top - 44) / (size * 1.4f)));
+        p.setColor(ink); box.set(L, top, R, bottom); c.drawRoundRect(box, 18, 18, p);
+        float y = top + (bottom - top - n * size * 1.4f) / 2 + size * 1.05f;
+        for (int i = 0; i < n; i++, y += size * 1.4f) { String r = rows.get(i); c.drawTextRun(r, 0, r.length(), 0, r.length(), L + 36, y, false, t); }
+    }
+
+    /** One question with its options. The panels are flat on purpose, because they can't be tapped. */
+    private void question(Canvas c, JSONObject q, int ink, int dim) {
+        JSONArray o = q.optJSONArray("o");
+        int n = o == null ? 0 : o.length();
+        StaticLayout ask = fit(q.optString("q"), semi, ink, 0, R - L, n == 0 ? 540 : n > 3 ? 165 : 250, 0.93f, 50, 44, 38, 32, 29, 26);
+        paint(c, ask, L, 150);
+        if (n == 0) return;
+        int cols = n == 4 ? 2 : Math.min(n, 3), rows = (n + cols - 1) / cols, gap = 18;
+        float top = 150 + ask.getHeight() + 24, w = (R - L - gap * (cols - 1)) / (float) cols, h = (704 - top - gap * (rows - 1)) / rows, px = 28, py = rows > 1 ? 15 : 30;
+        StaticLayout[] label = new StaticLayout[n], more = new StaticLayout[n];
+        float[][] sizes = {{46, 36}, {40, 33}, {36, 30}, {31, 25}, {28, 23}, {25, 21}};
+        for (int k = 0; k < sizes.length; k++) {
+            boolean all = true, last = k == sizes.length - 1;
+            for (int i = 0; i < n; i++) {
+                SpannableString s = new SpannableString((i + 1) + "  " + o.optJSONArray(i).optString(0));
+                s.setSpan(new android.text.style.ForegroundColorSpan(dim), 0, 1, 0);
+                label[i] = fit(s, heavy, ink, 0, w - 2 * px, last ? h * 0.5f : 9999, 0.9f, sizes[k][0]);
+                float left = h - 2 * py - label[i].getHeight() - 8;
+                more[i] = fit(o.optJSONArray(i).optString(1), regular, 0xff4a3200, 0, w - 2 * px, last ? Math.max(0, left) : 9999, 0.97f, sizes[k][1]);
+                if (more[i].getHeight() > left && more[i].getText().length() > 0 || left < -8) all = false;
+            }
+            if (all) break;
+        }
+        for (int i = 0; i < n; i++) {
+            float x = L + (i % cols) * (w + gap), y = top + (i / cols) * (h + gap);
+            panel(c, x, y, x + w, y + h);
+            c.save(); c.clipRect(x, y, x + w, y + h);
+            paint(c, label[i], x + px, y + py);
+            if (more[i].getText().length() > 0) paint(c, more[i], x + px, y + py + label[i].getHeight() + 8);
+            c.restore();
+        }
+    }
+
+    /** Several questions at once, each with its options on a line below. */
+    private void questions(Canvas c, JSONArray qs, int ink, int dim) {
+        int n = qs.length(), gap = 18;
+        float h = (704 - 152 - gap * (n - 1)) / (float) n;
+        for (int i = 0; i < n; i++) {
+            JSONObject q = qs.optJSONObject(i);
+            JSONArray o = q.optJSONArray("o");
+            StringBuilder names = new StringBuilder();
+            for (int k = 0; o != null && k < o.length(); k++) names.append(k == 0 ? "" : "   /   ").append(o.optJSONArray(k).optString(0));
+            float y = 152 + i * (h + gap), w = R - L - 50 - 56;
+            StaticLayout options = fit(names.toString(), regular, 0xff4a3200, 0, w, h * 0.42f, 1, 30, 27, 24);
+            boolean any = names.length() > 0;
+            StaticLayout ask = fit(q.optString("q"), semi, ink, 0, w, h - 28 - (any ? options.getHeight() + 8 : 0), 1, 36, 32, 28, 25);
+            panel(c, L, y, R, y + h);
+            float at = y + (h - ask.getHeight() - (any ? options.getHeight() + 8 : 0)) / 2;
+            style(heavy, 36, dim); text(c, String.valueOf(i + 1), L + 28, at + 34);
+            paint(c, ask, L + 78, at);
+            if (any) paint(c, options, L + 78, at + ask.getHeight() + 8);
+        }
+    }
+
+    private void plan(Canvas c, JSONObject a, int ink, int dim) {
+        float y = 152;
+        JSONArray s = a.optJSONArray("s");
+        int n = s == null ? 0 : s.length();
+        if (!a.optString("title").isEmpty()) { StaticLayout l = fit(a.optString("title"), heavy, ink, 0, R - L, 120, 1, 50, 42, 36); paint(c, l, L, y); y += l.getHeight() + 16; }
+        if (!a.optString("intro").isEmpty()) { StaticLayout l = fit(a.optString("intro"), regular, ink, 0, R - L, n == 0 ? 704 - y : 170, 1.04f, n == 0 ? 40 : 32, 32, 28); paint(c, l, L, y); y += l.getHeight() + 24; }
+        if (n == 0) return;
+        panel(c, L, y, R, 704);
+        int rows = (n + 1) / 2;
+        float each = Math.min(76, (704 - y - 36) / rows), at = y + (704 - y - each * rows) / 2, w = (R - L) / 2f - 56;
+        style(semi, Math.min(34, each * 0.68f), ink);
+        for (int i = 0; i < n; i++) text(c, cut(s.optString(i), w), L + 32 + (i % 2) * (R - L) / 2f, at + (i / 2) * each + each / 2 + t.getTextSize() * 0.35f);
+    }
+
+    private void panel(Canvas c, float l, float top, float r, float bottom) { p.setColor(0x1a2a1a00); box.set(l, top, r, bottom); c.drawRoundRect(box, 20, 20, p); }
+    private void footer(Canvas c, String left, String right, int ink, int dim) { style(semi, 32, ink); text(c, left, L, 762); style(regular, 30, dim); right(c, right, R, 762); }
+
+    /** Lays text out at the first size that fits the space. If none does, the smallest one ends with "…". */
+    private StaticLayout fit(CharSequence s, Typeface f, int colour, float letters, float w, float h, float spacing, float... sizes) {
+        StaticLayout l = null;
+        for (int i = 0; i < sizes.length; i++) {
+            TextPaint pen = new TextPaint(t);
+            pen.setTypeface(f); pen.setTextSize(sizes[i]); pen.setColor(colour); pen.setLetterSpacing(letters); pen.setTextAlign(Paint.Align.LEFT); pen.setFontFeatureSettings("tnum");
+            l = StaticLayout.Builder.obtain(s, 0, s.length(), pen, (int) w).setLineSpacing(0, spacing).setIncludePad(false).build();
+            if (l.getHeight() <= h) return l;
+            if (i == sizes.length - 1) {
+                int lines = 1;
+                while (lines < l.getLineCount() && l.getLineBottom(lines) <= h) lines++;
+                l = StaticLayout.Builder.obtain(s, 0, s.length(), pen, (int) w).setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END).setLineSpacing(0, spacing).setIncludePad(false).build();
+            }
+        }
+        return l;
     }
 
     private void alert(Canvas c, JSONObject a) {
-        String k = a.optString("k"), label = "Notice", ic = "info", hint = "Tap to dismiss";
+        String k = a.optString("k"), label = "Notice", ic = "info";
         int bg = 0xff1f1e1d, fg = 0xfffaf9f5, dim = 0xffb7b3a8, mark = 0xffb7b3a8;
         boolean needs = k.equals("needs");
-        if (needs) { bg = 0xffffb52e; fg = mark = 0xff2a1a00; dim = 0xff5f4000; label = "Needs you"; ic = "waiting"; hint = "Answer on your PC. Tap to dismiss"; }
+        if (needs) { bg = 0xffffb52e; fg = mark = 0xff2a1a00; dim = 0xff5f4000; label = "Needs you"; ic = "waiting"; }
         else if (k.equals("done")) { mark = 0xff8fdcae; label = "Finished"; ic = "done"; }
         else if (k.equals("error")) { mark = 0xffff7a6b; label = "Error"; ic = "error"; }
         c.drawColor(bg);
-        if (needs) badge(c, 90, 300, 380, 500, 32);
-        if (antigravity(a)) art.antigravity(c, 235, 400, needs ? 190 : 290);
-        else art.code(c, 235, 400, needs ? 224 : 288);
         countdown(c, a, mark, needs ? 0x382a1a00 : 0x21ffffff);
         style(regular, 36, fg); right(c, lastMinute, R, 94);
 
-        float x = 460, w = R - x;
-        style(heavy, 74, fg); t.setLetterSpacing(-0.019f);
-        StaticLayout title = block(a.optString("title"), w, 2, 0.84f);
-        TextPaint big = new TextPaint(t);
-        style(regular, 36, dim);
-        StaticLayout body = block(a.optString("body"), w, 5, 1.05f);
-        boolean has = body.getText().length() > 0;
-        float y = 400 - (58 + title.getHeight() + (has ? 26 + body.getHeight() : 0)) / 2f;
+        float x = needs ? 464 : 370, w = R - x, middle = needs ? 380 : 404;
+        if (needs) badge(c, L, middle - 125, L + 340, middle + 125, 32);
+        if (antigravity(a)) art.antigravity(c, needs ? L + 170 : 190, middle, needs ? 200 : 230);
+        else if (needs) art.code(c, L + 170, middle, 256);
+        else art.code(c, 185, middle, 250);
+
+        StaticLayout title = fit(a.optString("title"), heavy, fg, -0.022f, w, needs ? 230 : 90, 0.88f, needs ? 104 : 74, needs ? 84 : 62, needs ? 66 : 50);
+        StaticLayout body = fit(a.optString("body"), regular, needs ? fg : 0xffc9c5ba, 0, w, needs ? 160 : 400, 1.06f, needs ? 44 : 36, needs ? 38 : 32, needs ? 32 : 28);
+        StaticLayout doing = fit(a.optString("n"), regular, dim, 0, w, 48, 1, 34);
+        boolean has = body.getText().length() > 0, busy = doing.getText().length() > 0;
+        float y = middle - (54 + title.getHeight() + (has ? 22 + body.getHeight() : 0) + (busy ? 20 + doing.getHeight() : 0)) / 2f;
         icon(c, ic, x - 4, y - 2, 38, mark);
         style(semi, 32, fg); text(c, label, x + 50, y + 29);
-        y += 58;
-        t.set(big); paint(c, title, x, y);
-        y += title.getHeight() + 26;
-        style(regular, 36, dim); if (has) paint(c, body, x, y);
-        style(regular, 26, dim); text(c, hint, x, 740);
+        y += 54; paint(c, title, x, y); y += title.getHeight();
+        if (has) { y += 22; paint(c, body, x, y); y += body.getHeight(); }
+        if (busy) paint(c, doing, x, y + 20);
+        if (needs) { style(semi, 32, fg); text(c, "Answer on your PC", L, 742); style(regular, 30, dim); right(c, "Tap to dismiss", R, 742); }
+        else { style(regular, 26, dim); text(c, "Tap to dismiss", x, 748); }
     }
 
     private final Runnable redraw = this::invalidate;
@@ -271,10 +368,6 @@ class Board extends View {
     }
 
     private void badge(Canvas c, float l, float top, float r, float bottom, float round) { p.setColor(0xff1f1e1d); box.set(l, top, r, bottom); c.drawRoundRect(box, round, round, p); }
-    private StaticLayout block(String s, float w, int lines, float spacing) {
-        return StaticLayout.Builder.obtain(s, 0, s.length(), t, (int) w).setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END)
-                .setLineSpacing(0, spacing).setIncludePad(false).build();
-    }
     private void paint(Canvas c, StaticLayout l, float x, float y) { c.save(); c.translate(x, y); l.draw(c); c.restore(); }
     private void centre(Canvas c, String s, RectF r) { t.setTextAlign(Paint.Align.CENTER); c.drawText(s, r.centerX(), r.centerY() + t.getTextSize() * 0.34f, t); t.setTextAlign(Paint.Align.LEFT); }
 

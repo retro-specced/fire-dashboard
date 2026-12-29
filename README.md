@@ -8,7 +8,11 @@ It shows your live coding sessions, tells you when one finishes, hits an error o
 
 | Finished | Needs permission |
 |---|---|
-| ![A dark screen saying my-app has finished, with a green strip running down along the bottom](docs/finished.png) | ![An amber screen showing a command, with Deny and Hold to approve once](docs/permission.png) |
+| ![A dark screen saying a session has finished, with the reply and a green strip running down along the bottom](docs/finished.png) | ![An amber screen showing a command, with Deny and Hold to approve once](docs/permission.png) |
+
+| A question | A plan |
+|---|---|
+| ![An amber screen with a question and its three options](docs/question.png) | ![An amber screen with a plan's title, summary and section names](docs/plan.png) |
 
 ## Read this first
 
@@ -76,6 +80,7 @@ I run my own tablet in dashboard-only mode, but `scripts/setup-tablet undo` has 
 - **Teal** is calm and **amber** needs you.
 - **Dark** is an alert. A green strip means finished and a red strip means an error.
 - **The picture** tells you which app it is: a terminal window for Claude Code, a planet for Antigravity.
+- **Questions and plans** show on the tablet, but the panels aren't buttons. You answer on your PC.
 - **Tap** an alert to dismiss it, or let it close by itself. The strip along the bottom shows how long is left.
 - **Hold the clock** to turn on quiet mode, so alerts don't wake the screen.
 - **Hold the bottom of the home screen** for three seconds to open Android's settings.
