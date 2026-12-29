@@ -2,6 +2,8 @@
 import json, os, re, secrets, unicodedata
 from dataclasses import dataclass, field
 
+import antigravity
+
 ANSWER_ON_PC = {"AskUserQuestion", "ExitPlanMode"}
 # Commands that could press the tablet's own Approve button or use its secret. Matches the ask rules in scripts/hooks.py.
 SELF_PRESS = re.compile(r"adb.*(input|sendevent)|fire-dashboard/(secret|config)|tablet\.sock|scripts/approvals", re.I | re.S)
@@ -9,6 +11,7 @@ MAX_TEXT = 1400       # longer requests can only be answered on the PC
 MIN_AGE = 0.6         # seconds a request must have existed before it can be approved
 DONE_AFTER = 20       # only announce turns that took at least this long
 ALERT_SECONDS = {"done": 12, "error": 60, "info": 15, "needs": 600}
+KEEP = 1800           # seconds a quiet Antigravity session stays on the home screen
 RANK = {"waiting": 0, "error": 1, "working": 2, "done": 3, "idle": 4}
 
 
@@ -70,10 +73,13 @@ class Session:
     heard: float = 0        # when the last event arrived, whatever time it carries
     note: str = ""
     prompt: str = ""        # what Claude Code says it is waiting for, if anything
+    app: str = "claude"
+    said: str = ""          # Antigravity: fingerprint of the last message, to notice a new one
+    parts: dict = field(default_factory=dict)     # Antigravity: conversation and subagent ids -> data folder
 
     @property
     def project(self):
-        return short(os.path.basename(self.cwd.rstrip("/")) or "Claude Code", 40)
+        return short(os.path.basename(self.cwd.rstrip("/")) or {"claude": "Claude Code", "antigravity": "Antigravity"}[self.app], 40)
 
 
 @dataclass
@@ -89,6 +95,7 @@ class Ask:
     mode: str = ""
     pc_only: bool = False
     shown: bool = False     # a real prompt is on the PC's screen for this request
+    app: str = "claude"     # an Antigravity request can only be shown, never answered
     id: str = field(default_factory=lambda: secrets.token_hex(16))
     decision: str = None
 
@@ -100,6 +107,7 @@ class Alert:
     body: str
     ts: float
     session: str = ""
+    app: str = "claude"
     id: str = field(default_factory=lambda: secrets.token_hex(8))
 
     @property
@@ -110,6 +118,7 @@ class Alert:
 class Model:
     def __init__(self):
         self.sessions, self.asks, self.alerts = {}, {}, {}
+        self.calls = {}         # Antigravity: (conversation, step) -> what it is about to do
         self.locked = None      # None means unknown, which counts as locked for approvals
         self.approvals = False  # display only until the owner turns approving on
         self.quiet = False
@@ -133,7 +142,8 @@ class Model:
             del self.alerts[a.id]
 
     def alert(self, kind, title, body, ts, session=""):
-        a = Alert(kind, short(title, 60), short(body, 220), ts, session)
+        s = self.sessions.get(session)
+        a = Alert(kind, short(title, 60), short(body, 220), ts, session, s.app if s else "claude")
         self.alerts[a.id] = a
         while len(self.alerts) > 8:
             del self.alerts[next(iter(self.alerts))]
@@ -247,6 +257,82 @@ class Model:
         elif kind.startswith("quota_"):
             self.alert("info", s.project, e.get("message"), ts, s.id)
 
+    # --- Antigravity ---
+    def antigravity_event(self, e, now):
+        """Follows an Antigravity session. Subagents count as part of the conversation that started them."""
+        cid, root, ts = str(e.get("id", ""))[:80], str(e.get("root", ""))[:80], min(float(e.get("ts", now)), now)
+        folder_ = antigravity.data_folder(str(e.get("transcript", "")), cid)
+        if not cid or not root:
+            return
+        sid = "antigravity:" + root
+        if e.get("event") == "SessionEnd":      # only the demo sends this, Antigravity has no such event
+            self._clear(sid)
+            self.sessions.pop(sid, None)
+            return
+        s = self.sessions.setdefault(sid, Session(sid, since=ts, app="antigravity"))
+        s.seen = max(ts, s.seen)
+        if folder_:
+            s.parts[cid] = folder_
+        name, main = e.get("event"), cid == root
+        if main:
+            s.cwd = str(e.get("cwd") or s.cwd)
+        if name == "PreInvocation":
+            if main and e.get("num") == 0 and (s.said != e.get("said") or s.state != "working"):
+                self._clear(sid)
+                s.said, s.prompt_at = str(e.get("said", "")), ts
+            self._set(s, "working", ts)
+        elif name == "PreToolUse" and isinstance(e.get("step"), int):
+            self.calls[cid, e["step"]] = (str(e.get("tool", ""))[:80], e.get("args"), str(e.get("cwd") or s.cwd))
+            while len(self.calls) > 100:
+                del self.calls[next(iter(self.calls))]
+        elif name == "Stop" and main:
+            reason = str(e.get("reason", ""))
+            self._clear(sid)
+            if reason == "ERROR" or reason.startswith("MAX_"):
+                self._set(s, "error", ts)
+                self.alert("error", s.project, e.get("error") or "Antigravity reached a limit and stopped", ts, sid)
+            elif reason == "USER_CANCELED":
+                self._set(s, "idle", ts)
+            elif not e.get("idle"):
+                self._set(s, "working", ts, "In background")
+            else:
+                self._set(s, "done", ts)
+                if s.prompt_at and ts - s.prompt_at >= DONE_AFTER:
+                    self.alert("done", s.project, e.get("reply"), ts, sid)
+
+    def antigravity_sync(self, status, now):
+        """status is what antigravity.read() found. Returns requests that have just appeared on the PC."""
+        new = []
+        for sid, s in [(i, s) for i, s in self.sessions.items() if s.app == "antigravity"]:
+            root = status.get(sid.split(":", 1)[1], {})
+            s.title = short(root.get("title") or s.title, 60)
+            waiting = {(c, step) for c in s.parts for step in status.get(c, {}).get("waiting", ())}
+            unread = {c for c in s.parts if c not in status}
+            mine = {a.hash: a for a in self.asks.values() if a.session == sid}
+            for c, step in waiting:
+                key = f"{c}:{step}"
+                if key not in mine:
+                    tool, args, cwd = self.calls.get((c, step), ("", {}, s.cwd))
+                    label, why, text = antigravity.describe(tool, args) if tool else ("", "Open Antigravity to see what it needs", "")
+                    a = Ask(sid, label, short(why, 110), visible(text)[:MAX_TEXT], False, key, now, folder(cwd), shown=True, app="antigravity")
+                    self.asks[a.id] = a
+                    new.append(a)
+                    self._set(s, "waiting", now)
+            for key, a in mine.items():
+                c, step = key.rsplit(":", 1)
+                if (c, int(step)) not in waiting and c not in unread:
+                    self._close(a)
+            if s.state == "waiting" and not self._waiting(sid):
+                self._set(s, "working", now)
+            if s.state == "working" and not s.note and root.get("run") == "IDLE" and now - s.seen > 5 and now - s.since > 5:
+                self._set(s, "idle", now)       # it stopped without telling the hook, for example when the app was closed
+            if s.state == "working" and not root and now - s.seen > KEEP:
+                self._set(s, "idle", s.seen)    # nothing heard and nothing to read, so don't claim it's still busy
+            if s.state in ("done", "idle", "error") and now - max(s.seen, s.since) > KEEP:
+                self._clear(sid)
+                del self.sessions[sid]
+        return new
+
     # --- the tablet ---
     def decide(self, ask_id, decision, now):
         """Applies a tap. Returns True only if it counted."""
@@ -254,7 +340,7 @@ class Model:
         if a is None or decision not in ("allow", "deny"):
             return False
         s = self.sessions.get(a.session)
-        if not a.shown or s is None:
+        if not a.shown or s is None or a.app != "claude":
             return False
         if decision == "allow" and (self.locked is not False or not a.ok or now - a.ts < MIN_AGE or "permission" not in s.prompt):
             return False
@@ -304,7 +390,7 @@ class Model:
                 self._clear(sid)
                 self._set(s, "idle", changed)
         alive = {str(f.get("sessionId", "")) for f in files}
-        for sid in [i for i, s in self.sessions.items() if i not in alive and now - max(s.heard, s.since) > 60 and not self._waiting(i)]:
+        for sid in [i for i, s in self.sessions.items() if s.app == "claude" and i not in alive and now - max(s.heard, s.since) > 60 and not self._waiting(i)]:
             self._clear(sid)
             del self.sessions[sid]
         return new
@@ -313,7 +399,7 @@ class Model:
         ss = sorted(self.sessions.values(), key=lambda s: (RANK[s.state], -s.since))
         name = lambda sid: self.sessions[sid].project if sid in self.sessions else "Claude Code"
         return {"t": "state", "locked": self.locked is not False, "lockknown": self.locked is not None, "can": self.approvals, "quiet": self.quiet,
-                "sessions": [{"id": s.id, "p": s.project, "n": s.title, "s": s.state, "at": int(s.since), "x": s.note} for s in ss[:12]],
-                "asks": [{"id": a.id, "p": name(a.session), "tool": a.tool, "why": a.why, "where": a.where, "text": a.text, "ok": a.ok, "pc": a.pc_only} for a in self.asks.values() if a.shown],
-                "alerts": [{"id": a.id, "k": a.kind, "title": a.title, "body": a.body,
+                "sessions": [{"id": s.id, "a": s.app, "p": s.project, "n": s.title, "s": s.state, "at": int(s.since), "x": s.note} for s in ss[:12]],
+                "asks": [{"id": a.id, "a": a.app, "p": name(a.session), "tool": a.tool, "why": a.why, "where": a.where, "text": a.text, "ok": a.ok, "pc": a.pc_only} for a in reversed(self.asks.values()) if a.shown],      # newest first
+                "alerts": [{"id": a.id, "a": a.app, "k": a.kind, "title": a.title, "body": a.body,
                             "until": a.until, "for": ALERT_SECONDS[a.kind]} for a in self.alerts.values()]}

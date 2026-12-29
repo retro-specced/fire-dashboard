@@ -6,11 +6,16 @@ Nothing real happens: the samples go to the bridge only and are removed at the e
 import json, os, socket, sys, time
 
 SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "fire-dashboard", "hooks.sock")
+AG = "00000000-0000-4000-8000-00000000demo"
 PAUSE = float(sys.argv[1]) if len(sys.argv) > 1 else 6
 
 
 def event(name, project, ago=0, **more):
     e = dict(hook_event_name=name, session_id=f"demo-{project}", cwd=f"/demo/{project}", ts=time.time() - ago, **more)
+    send(e)
+
+
+def send(e):
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(2)
@@ -19,6 +24,10 @@ def event(name, project, ago=0, **more):
             s.recv(1)
     except OSError:
         sys.exit("The bridge isn't running. Try: systemctl --user status fire-dashboard")
+
+
+def antigravity(name, **more):
+    send(dict(app="antigravity", event=name, id=AG, root=AG, cwd="/demo/my-shop", ts=time.time(), **more))
 
 
 def show(what):
@@ -30,14 +39,18 @@ try:
     event("UserPromptSubmit", "my-app", 340)
     event("UserPromptSubmit", "recipes", 95)
     event("Stop", "notes", 900)
-    show("Home screen: my-app and recipes working, notes finished")
+    antigravity("PreInvocation", num=0)
+    show("Home screen: my-app, recipes and the Antigravity session my-shop working, notes finished")
     event("Stop", "my-app", last_assistant_message="The sign-in form now remembers you, and all 24 tests pass.")
     show("Finished: my-app")
     event("StopFailure", "recipes", last_assistant_message="API Error: Rate limit reached")
     show("Error: recipes")
     event("Notification", "notes", notification_type="agent_needs_input", message="Claude is waiting for your answer")
     show("Needs you: notes")
+    antigravity("Stop", reason="ERROR", error="The model is overloaded. Try again later.", idle=True)
+    show("Error in Antigravity: my-shop")
 finally:
     for p in ("my-app", "recipes", "notes"):
         event("SessionEnd", p)
+    antigravity("SessionEnd")
 print("Done. The samples are gone.")

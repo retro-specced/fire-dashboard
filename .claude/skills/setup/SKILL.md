@@ -56,13 +56,21 @@ Ask before you apply it. Then run `scripts/install-pc`. It makes a backup of the
 
 Check that it worked with `systemctl --user is-active fire-dashboard` and `journalctl --user -u fire-dashboard -n 10 -o cat`. You should see "tablet connected" within about ten seconds.
 
-### 6. See it working
+### 6. Optional: connect Antigravity
+
+If `~/.gemini/config` exists, they probably use Google Antigravity. Ask if they want it on the dashboard too. If so:
+
+1. Run `scripts/antigravity.py show` and explain it: one hook that tells the dashboard what a session is doing. It never approves or blocks anything, and requests are answered in Antigravity as usual.
+2. Ask before you apply it, then run `scripts/antigravity.py add`.
+3. Ask them to restart Antigravity.
+
+### 7. See it working
 
 Run `scripts/demo 5` and ask what they saw. They should get the home screen, then a finished, an error and a "needs you" screen.
 
 If the picture is upside down, run `scripts/install-tablet --upside-down`.
 
-### 7. Optional: dashboard only
+### 8. Optional: dashboard only
 
 Offer `scripts/setup-tablet`. It makes the tablet start straight into the dashboard by turning off its other apps, its lock screen and its old home screen. `scripts/setup-tablet undo` reverses it.
 
@@ -73,18 +81,20 @@ It needs a restart to finish. Before that, ask two things:
 
 If they're unsure or can't reach recovery, suggest skipping this step. The dashboard works without it. Only restart the tablet once they agree.
 
-### 8. Optional: approving from the tablet
+### 9. Optional: approving from the tablet
 
 Explain that the tablet is display only for now, and what approving means:
 
 - Anyone who can touch the tablet while the PC is unlocked could approve a command.
 - The tablet itself has no protection against someone plugging it into another computer.
 
+This is for Claude Code only. Antigravity requests can't be answered from the tablet.
+
 If they want it, ask them to run `scripts/approvals on` themselves, in a normal terminal, from this folder. It asks them to confirm by typing a word.
 
 To try it, have them open another terminal in an empty folder, run `claude --permission-mode default`, and ask it to create a file with `touch test.txt`. The tablet should turn amber. Holding the button for a second approves it.
 
-### 9. Finish
+### 10. Finish
 
 Tell them briefly:
 

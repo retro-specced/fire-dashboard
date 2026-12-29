@@ -30,6 +30,8 @@ say("OK" if shutil.which("adb") else "MISSING", "adb", "" if shutil.which("adb")
 code, _ = run("docker", "info")
 say("OK" if code == 0 else "MISSING", "Docker", "" if code == 0 else "needed to build the app; it must be running and usable without sudo")
 say("OK" if shutil.which("claude") else "MISSING", "Claude Code", run("claude", "--version")[1] if shutil.which("claude") else "")
+if os.path.isdir(os.path.expanduser("~/.gemini/config")):
+    say("OK", "Antigravity settings found", "you can connect it with scripts/antigravity.py")
 say("OK" if run("systemctl", "--user", "show", "-p", "Version")[0] == 0 else "MISSING", "systemd user services")
 code, _ = run("busctl", "--user", "call", "org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "GetActive")
 say("OK" if code == 0 else "LIMITED", "Screen lock detection", "" if code == 0 else "your desktop doesn't offer it, so the dashboard can only display, not approve")

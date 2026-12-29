@@ -6,11 +6,12 @@ cd "$(dirname "$0")/.."
 mkdir -p build secrets; chmod 700 secrets
 docker image inspect fire-dashboard-build >/dev/null 2>&1 || docker build -t fire-dashboard-build tablet/
 [ -f secrets/key-password ] || (umask 077; head -c 24 /dev/urandom | base64 | tr -d '\n' > secrets/key-password)
-rm -rf build/work; mkdir build/work; cp -r tablet/src build/work/src
+rm -rf build/work; mkdir build/work; cp -r tablet/src build/work/src; cp -r tablet/assets build/work/assets
 [ ! -f tablet/private/Art.java ] || cp tablet/private/Art.java build/work/src/local/firedash/Art.java
+find tablet/private -name '*.png' -exec cp -t build/work/assets {} + 2>/dev/null || true
 docker run --rm --network none -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/tablet:/src:ro,z" -v "$PWD/build:/out:z" -v "$PWD/secrets:/keys:z" -w /out/work fire-dashboard-build sh -ec '
   J=/opt/android/platforms/android-25/android.jar
-  aapt2 link -o u.apk -I $J --manifest /src/AndroidManifest.xml -A /src/assets
+  aapt2 link -o u.apk -I $J --manifest /src/AndroidManifest.xml -A assets
   javac -Xlint:-options -source 8 -target 8 -bootclasspath $J:/opt/android/build-tools/34.0.0/core-lambda-stubs.jar -d classes $(find src -name "*.java")
   d8 --release --min-api 25 --lib $J --output . $(find classes -name "*.class")
   jar uf u.apk classes.dex; zipalign -f 4 u.apk a.apk

@@ -1,10 +1,10 @@
 # Fire Dashboard
 
-Turns an old Fire HD 7 into a second screen for Claude Code.
+Turns an old Fire HD 7 into a second screen for Claude Code and Google Antigravity.
 
-It shows your live Claude Code sessions, tells you when one finishes, hits an error or needs you, and keeps a clock and your PC's stats on screen in between. If you choose to, you can also approve or deny a permission request from the tablet.
+It shows your live coding sessions, tells you when one finishes, hits an error or needs you, and keeps a clock and your PC's stats on screen in between. If you choose to, you can also approve or deny Claude Code's permission requests from the tablet.
 
-![The home screen, with a large clock, three sessions and PC stats](docs/home.png)
+![The home screen, with a large clock, four sessions and PC stats](docs/home.png)
 
 | Finished | Needs permission |
 |---|---|
@@ -15,9 +15,9 @@ It shows your live Claude Code sessions, tells you when one finishes, hits an er
 - **It only works with one tablet:** the Fire HD 7 from 2014, codename `ariel`, running LineageOS 14.1. The scripts refuse anything else.
 - **The tablet needs its bootloader unlocked first.** This project doesn't do that for you, and a mistake there can break the tablet for good.
 - **The tablet is not a secure device.** Any computer it's plugged into gets full control of it without asking. Keep Wi-Fi off, and don't leave it lying around with approving turned on.
-- **It adds hooks to Claude Code** in `~/.claude/settings.json`. You'll see the change before it's made, and it can be taken out again.
+- **It adds hooks to Claude Code** in `~/.claude/settings.json`, and to Antigravity in `~/.gemini/config/hooks.json` if you use it. You'll see each change before it's made, and it can be taken out again.
 
-This is a personal project. It isn't made or endorsed by Anthropic or Amazon, and it comes with no warranty.
+This is a personal project. It isn't made or endorsed by Anthropic, Google or Amazon, and it comes with no warranty.
 
 ## What you need
 
@@ -63,17 +63,19 @@ Run these from the project folder, in this order.
 | `scripts/install-tablet` | Installs the app. Add `--upside-down` if the tablet stands the other way up |
 | `scripts/hooks.py show` | Shows what will change in your Claude Code settings |
 | `scripts/install-pc` | Starts the bridge at login and adds the hooks |
+| `scripts/antigravity.py add` | Optional. Connects Google Antigravity. Use `show` first to see the change |
 | `scripts/demo` | Shows sample alerts, so you can see it working |
 | `scripts/setup-tablet` | Optional. Makes the tablet start straight into the dashboard |
 
-To remove it, run `scripts/setup-tablet undo` and then `scripts/undo`.
+To remove it, run `scripts/setup-tablet undo` and then `scripts/undo`, which disconnects both apps.
 
 I run my own tablet in dashboard-only mode, but `scripts/setup-tablet undo` has only had a dry run so far. If it goes wrong, reinstalling LineageOS gives you a clean tablet again.
 
 ## Using it
 
 - **Teal** is calm and **amber** needs you.
-- **Dark** is Claude Code. A green strip means finished and a red strip means an error.
+- **Dark** is an alert. A green strip means finished and a red strip means an error.
+- **The picture** tells you which app it is: a terminal window for Claude Code, a planet for Antigravity.
 - **Tap** an alert to dismiss it, or let it close by itself. The strip along the bottom shows how long is left.
 - **Hold the clock** to turn on quiet mode, so alerts don't wake the screen.
 - **Hold the bottom of the home screen** for three seconds to open Android's settings.
@@ -107,9 +109,19 @@ You'll rarely see requests in auto mode, because Claude Code usually decides wit
 
 If the tablet was out of your hands, run `scripts/install-tablet --new-secret`.
 
+## Antigravity
+
+Sessions, finished and error alerts work the same way as for Claude Code. Permission requests show on the tablet too, but you answer them in Antigravity.
+
+That's because Antigravity's hooks run before it decides whether to ask you, and it waits for them. Answering from the tablet would mean pausing your work or skipping Antigravity's own checks, so the dashboard does neither. The hook always replies that it has no opinion.
+
+I've tested this with the Antigravity app 2.43 on Linux. The IDE and the command-line tool share the same hooks file, so they should show up as well, but I haven't tried them. A session leaves the home screen after 30 quiet minutes.
+
+To know when Antigravity is waiting for you, the bridge reads step numbers and titles from its files in `~/.gemini`. Those files aren't documented and could change. For the "Finished" text, the hook reads the last reply from the conversation's log.
+
 ## How it works
 
-A small Python service on your PC, the bridge, listens to Claude Code's hooks and sends what matters to an app on the tablet. They talk through the USB cable and private sockets, so no network port is opened. The app asks for no Android permissions. Commands are held in memory only and never written to a log.
+A small Python service on your PC, the bridge, listens to hooks from Claude Code and Antigravity and sends what matters to an app on the tablet. They talk through the USB cable and private sockets, so no network port is opened. The app asks for no Android permissions. Commands are held in memory only and never written to a log.
 
 The bridge also reads Claude Code's session files in `~/.claude/sessions` to know when a real prompt is on your screen. Those files aren't documented and could change. If they do, approving stops working and you answer on the PC until it's fixed.
 
@@ -119,7 +131,7 @@ To see what the bridge is doing, run `journalctl --user -u fire-dashboard`.
 
 Ask Claude. `CLAUDE.md` explains how the project fits together and which safety rules have to stay.
 
-For your own alert picture, copy `tablet/src/local/firedash/Art.java` to `tablet/private/`, edit the copy and build again. Git ignores that folder.
+For your own alert pictures, copy `tablet/src/local/firedash/Art.java` to `tablet/private/`, edit the copy and build again. Git ignores that folder.
 
 Run the tests with `python3 -m unittest discover -s bridge`. They don't need a tablet.
 

@@ -18,7 +18,7 @@ class Board extends View {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint t = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final Path tick = new Path();
-    private final Art art = new Art();
+    private final Art art;
     private final RectF box = new RectF();
     private final Rect spin = new Rect();
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm", Locale.UK), date = new SimpleDateFormat("EEEE d MMMM", Locale.UK);
@@ -41,6 +41,7 @@ class Board extends View {
     Board(Main m) {
         super(m);
         main = m;
+        art = new Art(m.getAssets());
         AssetManagerFonts f = new AssetManagerFonts(m);
         regular = f.get("RedHatDisplay-Regular"); medium = f.get("RedHatDisplay-Medium");
         semi = f.get("RedHatDisplay-SemiBold"); heavy = f.get("RedHatDisplay-ExtraBold"); mono = f.get("JetBrainsMono-Regular");
@@ -70,7 +71,15 @@ class Board extends View {
         if (awake) invalidate();
     }
     private JSONArray list(String k) { JSONArray a = state.optJSONArray(k); return a == null ? new JSONArray() : a; }
-    private String key() { return asks.length() > 0 ? "a" + ask().optString("id") : alerts.length() > 0 ? "n" + alert().optString("id") : ""; }
+    /** Alerts show over a request that can only be answered on the PC, but never over one with buttons. */
+    private boolean alertOnTop() {
+        if (alerts.length() == 0) return false;
+        if (asks.length() == 0) return true;
+        JSONObject a = ask();
+        boolean buttons = !antigravity(a) && !a.optString("text").isEmpty() && state.optBoolean("can");
+        return !buttons && !alert().optString("k").equals("needs");
+    }
+    private String key() { return alertOnTop() ? "n" + alert().optString("id") : asks.length() > 0 ? "a" + ask().optString("id") : ""; }
     private JSONObject ask() { return asks.optJSONObject(0); }
     private JSONObject alert() { return alerts.optJSONObject(alerts.length() - 1); }
     boolean calm() { return key().isEmpty(); }
@@ -99,10 +108,12 @@ class Board extends View {
         spin.setEmpty();
         canApprove = canDeny = false;
         if (!online) home(c, 0xff2b3638, 0xffe9eeee, 0xffa3b1b3, 0xff3d4a4d, 0xffc3cfd0);
+        else if (alertOnTop()) alert(c, alert());
         else if (asks.length() > 0) ask(c, ask());
-        else if (alerts.length() > 0) alert(c, alert());
         else home(c, 0xff0f4a4d, 0xfff1fbf8, 0xffa9d3cf, 0xff1f6165, 0xffd5f0ea);
     }
+
+    private static boolean antigravity(JSONObject o) { return o.optString("a").equals("antigravity"); }
 
     private void home(Canvas c, int bg, int fg, int dim, int track, int bar) {
         c.drawColor(bg);
@@ -113,7 +124,7 @@ class Board extends View {
 
         int n = Math.min(sessions.length(), 5), pitch = 104, x = 600;
         float y = 330 - n * pitch / 2f;
-        if (n == 0 && online) { style(regular, 32, dim); text(c, "No Claude Code sessions open", x, 340); }
+        if (n == 0 && online) { style(regular, 32, dim); text(c, "No coding sessions found", x, 340); }
         for (int i = 0; i < n; i++, y += pitch) {
             JSONObject s = sessions.optJSONObject(i);
             String st = s.optString("s");
@@ -123,7 +134,11 @@ class Board extends View {
             style(medium, 28, col); right(c, word, R, y + 34);
             float used = t.measureText(word) + 24;
             style(regular, 24, dim); right(c, ago(s.optLong("at"), st), R, y + 68);
-            style(semi, 36, col); text(c, cut(s.optString("p"), R - x - 66 - used), x + 66, y + 36);
+            style(semi, 36, col);
+            String name = cut(s.optString("p"), R - x - 66 - used - 54);
+            text(c, name, x + 66, y + 36);
+            float mx = x + 66 + t.measureText(name) + 35;
+            if (antigravity(s)) art.antigravity(c, mx, y + 23, 34); else art.code(c, mx, y + 23, 38);
             style(regular, 26, dim); text(c, cut(s.optString("n"), R - x - 66 - 190), x + 66, y + 70);
         }
         if (sessions.length() > n) { style(regular, 24, dim); text(c, (sessions.length() - n) + " more", x + 66, y + 14); }
@@ -153,7 +168,8 @@ class Board extends View {
         int ink = 0xff2a1a00, dim = 0xff5f4000;
         c.drawColor(0xffffb52e);
         badge(c, L, 34, L + 120, 122, 18);
-        art.code(c, L + 60, 78, 80);
+        if (antigravity(a)) art.antigravity(c, L + 60, 78, 66);
+        else art.code(c, L + 60, 78, 80);
         style(regular, 36, ink); right(c, lastMinute, R, 94);
         String more = asks.length() > 1 ? "1 of " + asks.length() + "   " : "";
         right(c, more, R - 100, 94);
@@ -181,6 +197,7 @@ class Board extends View {
         }
         boolean locked = state.optBoolean("locked", true);
         boolean can = state.optBoolean("can");            // off until the owner turns approving on
+        if (antigravity(a)) { answerInAntigravity(c, plain, ink); return; }
         canDeny = !plain && can;
         canApprove = canDeny && fits && a.optBoolean("ok") && !locked;
         float bottom = plain ? 640 : 740;
@@ -203,6 +220,12 @@ class Board extends View {
         style(regular, 26, dim); text(c, !canDeny ? "Answer on your PC" : "Or answer on your PC", L, bottom);
     }
 
+    /** Antigravity can't be answered from here, so the card says where to go instead of offering buttons. */
+    private void answerInAntigravity(Canvas c, boolean plain, int ink) {
+        if (!plain && !fits) { style(regular, 30, ink); text(c, "Too long to show in full", L, 660); }
+        style(semi, 38, ink); text(c, "Answer in Antigravity on your PC", L, 724);
+    }
+
     private void alert(Canvas c, JSONObject a) {
         String k = a.optString("k"), label = "Notice", ic = "info", hint = "Tap to dismiss";
         int bg = 0xff1f1e1d, fg = 0xfffaf9f5, dim = 0xffb7b3a8, mark = 0xffb7b3a8;
@@ -212,7 +235,8 @@ class Board extends View {
         else if (k.equals("error")) { mark = 0xffff7a6b; label = "Error"; ic = "error"; }
         c.drawColor(bg);
         if (needs) badge(c, 90, 300, 380, 500, 32);
-        art.code(c, 235, 400, needs ? 224 : 288);
+        if (antigravity(a)) art.antigravity(c, 235, 400, needs ? 190 : 290);
+        else art.code(c, 235, 400, needs ? 224 : 288);
         countdown(c, a, mark, needs ? 0x382a1a00 : 0x21ffffff);
         style(regular, 36, fg); right(c, lastMinute, R, 94);
 
@@ -331,9 +355,10 @@ class Board extends View {
                 removeCallbacks(longPress);
                 held = null; invalidate();
                 if (!down || !settled) { down = false; break; }
-                if (asks.length() > 0) {
+                if (alertOnTop()) main.send("dismiss", "id", alert().optString("id"));
+                else if (asks.length() > 0) {
                     if (canDeny && deny.contains(x, y) && deny.contains(downX, downY)) main.send("decide", "id", ask().optString("id"), "d", "deny");
-                } else if (alerts.length() > 0) main.send("dismiss", "id", alert().optString("id"));
+                }
                 down = false;
         }
         return true;

@@ -1,11 +1,12 @@
 #!/usr/bin/python3
-"""Connects Claude Code and PC stats to the dashboard tablet over USB."""
+"""Connects Claude Code, Antigravity and PC stats to the dashboard tablet over USB."""
 import asyncio, contextlib, glob, hmac, json, logging, os, secrets, shutil, signal, subprocess, sys, time
 
 import psutil
 from dbus_fast import BusType, Message, MessageType
 from dbus_fast.aio import MessageBus
 
+import antigravity
 from model import Model
 
 log = logging.getLogger("dashboard")
@@ -58,8 +59,11 @@ class Bridge:
             line = await asyncio.wait_for(reader.readline(), 5)
             alerts = set(self.m.alerts)
             event = json.loads(line)
-            self.last = event.get("hook_event_name")
-            ask = self.m.event(event, time.time())
+            self.last = event.get("hook_event_name") or event.get("event")
+            if event.get("app") == "antigravity":
+                ask = self.m.antigravity_event(event, time.time())      # never waits for an answer
+            else:
+                ask = self.m.event(event, time.time())
             if ask:
                 self.waiting[ask.id] = f = asyncio.get_running_loop().create_future()
             log.debug("event %s", self.last)
@@ -301,18 +305,29 @@ class Bridge:
                 if isinstance(d, dict) and psutil.pid_exists(int(d.get("pid", 0))):
                     files.append(d)
         before = self.m.snapshot()
-        new = self.m.reconcile(files, now)
+        new = self.m.reconcile(files, now) + self.antigravity(now)
         self.m.expire(now)
         if self.m.snapshot() != before:
             self.push()
         if new:
             self.spawn(self.attention())
 
+    def antigravity(self, now):
+        """Looks up what Antigravity has recorded about the sessions its hook told us about."""
+        folders = {}
+        for s in self.m.sessions.values():
+            for conversation, folder in s.parts.items():
+                folders.setdefault(folder, []).append(conversation)
+        status = {}
+        for folder, conversations in folders.items():
+            status.update(antigravity.read(folder, conversations))
+        return self.m.antigravity_sync(status, now)
+
     async def prompts(self):
-        """Checks often, but only while a request is open."""
+        """Checks often, but only while a request is open or Antigravity is busy."""
         while True:
             await asyncio.sleep(0.4)
-            if self.m.asks:
+            if self.m.asks or any(s.app == "antigravity" and s.state == "working" for s in self.m.sessions.values()):
                 self.sync()
 
     async def ticker(self):
